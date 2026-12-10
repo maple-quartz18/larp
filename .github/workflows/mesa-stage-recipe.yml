@@ -1,0 +1,41 @@
+name: Verify standalone Mesa stage patch
+on:
+  push:
+    branches: [ci/mesa-stage-recipe]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: debian:sid
+    steps:
+      - name: Install Mesa build dependencies
+        run: |
+          set -eu
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+          apt-get update -qq
+          apt-get build-dep -y --no-install-recommends mesa
+          apt-get install -y --no-install-recommends git ca-certificates ninja-build meson
+      - uses: actions/checkout@v4
+      - name: Fetch clean Mesa revision
+        uses: actions/checkout@v4
+        with:
+          repository: chaotic-cx/mesa-mirror
+          ref: d5dd8dc0f2a15bb775ad7da4ac99b0422d91470c
+          path: mesa
+      - working-directory: mesa
+        name: Apply, compile and install RADV
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          test "$(git rev-parse HEAD)" = d5dd8dc0f2a15bb775ad7da4ac99b0422d91470c
+          test -z "$(git status --porcelain)"
+          patchfile=../linux/patches/mesa-fast-math/radv-stage-fast-math.patch
+          git apply --check "$patchfile"
+          git apply "$patchfile"
+          prefix="$HOME/.local/opt/radv-stage-fast-math"
+          meson setup build-fast-math --prefix="$prefix" --libdir=lib -Dbuildtype=release -Dvulkan-drivers=amd -Dgallium-drivers=[]
+          meson compile -C build-fast-math
+          meson install -C build-fast-math
+          test -s "$prefix/lib/libvulkan_radeon.so"
+          sha256sum "$prefix/lib/libvulkan_radeon.so"
