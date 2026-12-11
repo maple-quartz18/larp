@@ -138,3 +138,13 @@ Set `LARP_LINUX_INHIBIT_IDLE=0` (environment or `linux.env`) to turn this off.
 - **`int3` / `0x80000003` crash at startup with custom resolution**: leave `LARP_RESOLUTION` unset on Series X builds. The title allocates a fixed 64 MiB 4K backbuffer arena and asserts if lower resolutions leave too much of that arena unused; `larp` scales the window automatically.
 - **Blank/frozen window under X11 compositors (`picom`, etc.) or tiling WMs**: toggle fullscreen with your window manager or `Alt+Enter` so the compositor unredirects the swap chain window.
 - **Debugging stalls or black frames**: launch with `LARP_STALL_S=5` (dumps all thread stacks on stalls) or `LARP_CAPTURE=/tmp/larp-capture` (saves presented PNGs), e.g. `LARP_STALL_S=5 ./linux/run.sh`.
+
+### Neo `options.ini` when using the Linux launcher
+
+When this launcher is installed alongside a LarpCity Neo package, it reads the package
+`options.ini` and translates the Neo launcher options into LARP environment variables
+and arguments. Existing environment variables and `linux.env` take precedence; an
+explicit `--stream-budget` argument takes precedence over the INI value. This does not
+change regular LARP installations. The reader requires Python 3 and does not execute
+the INI as shell code. Invalid known values are reported before launch; unknown keys
+are reported and ignored. `--print-env` shows the resolved preload worker setting.

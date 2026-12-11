@@ -173,6 +173,28 @@ if [[ -n "${LARP_RESOLUTION:-}" ]]; then
 fi
 
 GPU_VENDOR="$(larp_detect_gpu)"
+# Neo has a separate Windows launcher that interprets options.ini. When this
+# Linux launcher is used with a Neo package, translate those settings here.
+NEO_OPTIONS_ARGS=()
+NEO_OPTIONS_ACTIVE=0
+if [[ -f "$REPO_ROOT/options.ini" && -f "$REPO_ROOT/BUILD.txt" ]] && grep -qi 'LarpCity Neo' "$REPO_ROOT/BUILD.txt"; then
+  NEO_OPTIONS_ACTIVE=1
+  neo_flavor=nvidia
+  if grep -q 'Windows AMD' "$REPO_ROOT/BUILD.txt"; then neo_flavor=amd; fi
+  neo_options_tmp="$(mktemp "${TMPDIR:-/tmp}/larp-neo-options.XXXXXXXX")"
+  if ! python3 "$SCRIPT_DIR/neo_options.py" "$REPO_ROOT/options.ini" "$neo_flavor" > "$neo_options_tmp"; then
+    rm -f -- "$neo_options_tmp"; exit 1
+  fi
+  while IFS= read -r -d '' neo_record; do
+    case "$neo_record" in
+      E*) export "${neo_record:1}" ;;
+      A*) NEO_OPTIONS_ARGS+=("${neo_record:1}") ;;
+      *) printf 'error: malformed Neo option record\n' >&2; rm -f -- "$neo_options_tmp"; exit 1 ;;
+    esac
+  done < "$neo_options_tmp"
+  rm -f -- "$neo_options_tmp"
+fi
+
 CPUS="$(nproc 2>/dev/null || echo 8)"
 PRELOAD_DEFAULT="$(( (CPUS * 3) / 4 ))"
 [[ "$PRELOAD_DEFAULT" -lt 4 ]] && PRELOAD_DEFAULT=4
@@ -205,7 +227,9 @@ if [[ -d "$SHADER_REPLACE_DIR" && -z "${LARP_SHADER_REPLACE:-}" ]]; then
   LARP_SHADER_REPLACE="$(larp_to_wine_path "$SHADER_REPLACE_DIR")"
 fi
 
-export LARP_FRAME_RATE="${LARP_FRAME_RATE:-60}"
+if [[ "$NEO_OPTIONS_ACTIVE" -eq 0 ]]; then
+  export LARP_FRAME_RATE="${LARP_FRAME_RATE:-60}"
+fi
 # Leave LARP_PRELOAD_THREADS unset unless the user chose one so larp's
 # RAM- and UMA-aware worker cap protects 16 GB systems and handhelds (#456, #755).
 export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-$DSTORAGE_DEFAULT}"
@@ -274,6 +298,11 @@ RUN_ARGS=("run" "$GAME_EXE_WIN")
 if [[ "$DRY_RUN" -eq 0 ]]; then
   RUN_ARGS+=("--execute")
 fi
+# An explicit command-line budget takes precedence over Neo options.ini.
+for neo_arg in "${PASS_ARGS[@]}"; do
+  if [[ $neo_arg == --stream-budget || $neo_arg == --stream-budget=* ]]; then NEO_OPTIONS_ARGS=(); break; fi
+done
+RUN_ARGS+=("${NEO_OPTIONS_ARGS[@]}")
 RUN_ARGS+=("${PASS_ARGS[@]}")
 
 if [[ "$PRINT_ENV" -eq 1 ]]; then
@@ -288,13 +317,14 @@ LARP_CACHE_DIR:               $LARP_CACHE_DIR
 LARP_DATA_DIR:                $LARP_DATA_DIR
 LARP_SHADER_REPLACE:          ${LARP_SHADER_REPLACE:-}
 LARP_DLSS_PATH:               ${LARP_DLSS_PATH:-}
+LARP_FRAME_RATE:              ${LARP_FRAME_RATE:-}
 LARP_UPSCALER:                ${LARP_UPSCALER:-}
 LARP_UPSCALER_SCALE:          ${LARP_UPSCALER_SCALE:-}
 LARP_FRAME_GENERATION:        ${LARP_FRAME_GENERATION:-}
 LARP_FRAME_GENERATOR:         ${LARP_FRAME_GENERATOR:-}
 LARP_REFLEX:                  ${LARP_REFLEX:-}
 LARP_DISPLAY_MODE:            ${LARP_DISPLAY_MODE:-}
-LARP_PRELOAD_THREADS:         $LARP_PRELOAD_THREADS
+LARP_PRELOAD_THREADS:         ${LARP_PRELOAD_THREADS:-}
 LARP_DSTORAGE_WORKERS:        $LARP_DSTORAGE_WORKERS
 LARP_EXE_WIN:                 $LARP_EXE_WIN
 GAME_EXE_WIN:                 $GAME_EXE_WIN
